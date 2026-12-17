@@ -1,12 +1,194 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI Voice Assistant</title>
-<style>body{font:16px system-ui;max-width:760px;margin:40px auto;padding:0 18px;color:#222}main{border:1px solid #ddd;border-radius:14px;padding:24px}button,input{font:inherit;padding:10px;margin:5px 0}button{cursor:pointer;border:0;border-radius:8px;background:#222;color:white}input{width:100%;box-sizing:border-box}#log{min-height:180px;background:#f5f5f5;padding:14px;border-radius:8px;white-space:pre-wrap}.muted{color:#666}</style></head>
-<body><h1>AI Voice Assistant</h1><p class="muted">Speak naturally, or type a message below. Allow microphone access when prompted.</p><main><button id="listen">🎙 Start listening</button><button id="stop" disabled>Stop</button><form id="form"><input id="message" maxlength="4000" placeholder="Type a message…" autocomplete="off"><button>Send</button></form><p id="status" aria-live="polite">Ready.</p><div id="log" aria-live="polite">Your conversation will appear here.</div><label><input id="speak" type="checkbox" checked style="width:auto"> Read answers aloud</label></main>
-<script>
-const listen=document.querySelector("#listen"),stop=document.querySelector("#stop"),form=document.querySelector("#form"),message=document.querySelector("#message"),status=document.querySelector("#status"),log=document.querySelector("#log"),speak=document.querySelector("#speak");
-const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;let recognition=null;
-if(SpeechRecognition){recognition=new SpeechRecognition();recognition.lang=navigator.language||"en-US";recognition.interimResults=false;recognition.maxAlternatives=1;recognition.onstart=()=>{listen.disabled=true;stop.disabled=false;status.textContent="Listening…"};recognition.onresult=e=>{message.value=e.results[0][0].transcript;sendMessage(message.value)};recognition.onerror=e=>{status.textContent="Speech recognition error: "+e.error};recognition.onend=()=>{listen.disabled=false;stop.disabled=true;if(status.textContent==="Listening…")status.textContent="Stopped listening."};}else{listen.disabled=true;status.textContent="Speech recognition is not supported here. You can still type messages."}
-listen.addEventListener("click",()=>{if(recognition)recognition.start()});stop.addEventListener("click",()=>recognition&&recognition.stop());
-async function sendMessage(text){if(!text.trim())return;log.textContent+="\nYou: "+text+"\nAssistant: …";status.textContent="Thinking…";message.value="";try{const response=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:text})});const data=await response.json();if(!response.ok)throw new Error(data.detail||"Request failed");log.textContent=log.textContent.replace("Assistant: …","Assistant: "+data.answer);status.textContent="Answered by "+data.model;if(speak.checked&&"speechSynthesis"in window){speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(data.answer));}}catch(error){log.textContent+="\nError: "+error.message;status.textContent="Request failed.";}}
-form.addEventListener("submit",e=>{e.preventDefault();sendMessage(message.value)});
-</script></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Voice Assistant</title>
+  <style>
+    body {
+      max-width: 760px;
+      margin: 40px auto;
+      padding: 0 18px;
+      color: #222;
+      font: 16px system-ui, sans-serif;
+    }
+    main {
+      padding: 24px;
+      border: 1px solid #ddd;
+      border-radius: 14px;
+    }
+    button, input {
+      margin: 5px 0;
+      padding: 10px;
+      font: inherit;
+    }
+    button {
+      border: 0;
+      border-radius: 8px;
+      background: #222;
+      color: white;
+      cursor: pointer;
+    }
+    button:disabled {
+      cursor: not-allowed;
+      opacity: .5;
+    }
+    #message {
+      box-sizing: border-box;
+      width: 100%;
+    }
+    #log {
+      min-height: 180px;
+      padding: 14px;
+      border-radius: 8px;
+      background: #f5f5f5;
+      white-space: pre-wrap;
+    }
+    .muted { color: #666; }
+  </style>
+</head>
+<body>
+  <h1>AI Voice Assistant</h1>
+  <p class="muted">Speak naturally, or type a message below. Allow microphone access when prompted.</p>
+
+  <main>
+    <button id="listen" type="button">🎙 Start listening</button>
+    <button id="stop" type="button" disabled>Stop</button>
+
+    <form id="form">
+      <input id="message" maxlength="4000" placeholder="Type a message…" autocomplete="off">
+      <button type="submit">Send</button>
+    </form>
+
+    <p id="status" aria-live="polite">Ready.</p>
+    <div id="log" role="log" aria-live="polite">Your conversation will appear here.</div>
+
+    <label>
+      <input id="speak" type="checkbox" checked style="width:auto">
+      Read answers aloud
+    </label>
+  </main>
+
+  <script>
+    const listenButton = document.querySelector("#listen");
+    const stopButton = document.querySelector("#stop");
+    const form = document.querySelector("#form");
+    const messageInput = document.querySelector("#message");
+    const statusText = document.querySelector("#status");
+    const conversationLog = document.querySelector("#log");
+    const speakCheckbox = document.querySelector("#speak");
+
+    // Browser vendors expose the same API under different names.
+    const SpeechRecognition =
+      window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    let recognition = null;
+
+    if (SpeechRecognition) {
+      recognition = new SpeechRecognition();
+      recognition.lang = navigator.language || "en-US";
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+
+      recognition.onstart = () => {
+        listenButton.disabled = true;
+        stopButton.disabled = false;
+        statusText.textContent = "Listening…";
+      };
+
+      recognition.onresult = (event) => {
+        // The transcript is editable text; users can correct it before sending
+        // when using the typed form. This starter sends a final transcript.
+        const transcript = event.results[0][0].transcript;
+        messageInput.value = transcript;
+        sendMessage(transcript);
+      };
+
+      recognition.onerror = (event) => {
+        statusText.textContent = "Speech recognition error: " + event.error;
+      };
+
+      recognition.onend = () => {
+        listenButton.disabled = false;
+        stopButton.disabled = true;
+
+        if (statusText.textContent === "Listening…") {
+          statusText.textContent = "Stopped listening.";
+        }
+      };
+    } else {
+      // Typed chat remains available when the browser has no STT support.
+      listenButton.disabled = true;
+      statusText.textContent =
+        "Speech recognition is not supported here. You can still type messages.";
+    }
+
+    listenButton.addEventListener("click", () => {
+      if (!recognition) return;
+
+      try {
+        recognition.start();
+      } catch (error) {
+        // Starting twice can raise InvalidStateError in some browsers.
+        statusText.textContent = "Could not start listening. Please try again.";
+      }
+    });
+
+    stopButton.addEventListener("click", () => {
+      if (recognition) recognition.stop();
+    });
+
+    function appendToLog(text) {
+      // textContent keeps transcripts and model output from being interpreted
+      // as HTML. The demo deliberately renders conversation as plain text.
+      conversationLog.textContent += "\n" + text;
+    }
+
+    async function sendMessage(text) {
+      const message = text.trim();
+      if (!message) return;
+
+      appendToLog("You: " + message);
+      appendToLog("Assistant: …");
+      statusText.textContent = "Thinking…";
+      messageInput.value = "";
+
+      try {
+        const response = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message })
+        });
+
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data.detail || "Request failed");
+        }
+
+        // Replace the pending marker only after the backend returns an answer.
+        conversationLog.textContent = conversationLog.textContent.replace(
+          "Assistant: …",
+          "Assistant: " + data.answer
+        );
+        statusText.textContent = "Answered by " + data.model;
+
+        if (speakCheckbox.checked && "speechSynthesis" in window) {
+          // Cancel previous speech so two answers are not spoken over each other.
+          window.speechSynthesis.cancel();
+          window.speechSynthesis.speak(
+            new SpeechSynthesisUtterance(data.answer)
+          );
+        }
+      } catch (error) {
+        appendToLog("Error: " + error.message);
+        statusText.textContent = "Request failed.";
+      }
+    }
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      sendMessage(messageInput.value);
+    });
+  </script>
+</body>
+</html>
